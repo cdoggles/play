@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<meta name="theme-color" content="#2a1838">
+		<title>Glade (3D prototype)</title>
+		<style>
+/* The Glade's web page: Godot's default shell, with a plain loading screen (#status: the kitty
+   princess and the download bar) that stays up until the game's first frame is drawn (main.gd
+   calls window.gladeReady()), never a blank page. */
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: #2a1838;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	background: radial-gradient(ellipse at 50% 45%, #6b4b9e 0%, #4a2f72 38%, #2a1838 100%);
+	transition: opacity 0.5s ease-out;
+	z-index: 1;
+	overflow: hidden;
+}
+
+#status.done {
+	opacity: 0;
+	pointer-events: none;
+}
+
+/* The kitty princess in the middle: the game's own model, rendered small with its look
+   (tools/kitty_loading.py), shown at a whole number of screen pixels per art pixel so every pixel
+   stays a crisp square. */
+#kitty {
+	overflow: hidden;
+}
+
+#kitty img {
+	display: block;
+	height: 100%;
+	image-rendering: pixelated;
+	image-rendering: crisp-edges;
+	-webkit-user-drag: none;
+	user-select: none;
+}
+
+/* Walking (if she does): her real stride's frames side by side, stepped through by moving the
+   strip (transform only, so it keeps going while the game is busy starting). */
+#kitty.walking img {
+	animation: walk var(--stride) steps(var(--frames)) infinite;
+	will-change: transform;
+}
+
+@keyframes walk {
+	from { transform: translateX(0); }
+	to { transform: translateX(-100%); }
+}
+
+/* Downloading: the bar fills (transform only). */
+#bar {
+	margin-top: 36px;
+	width: min(220px, 50vw);
+	height: 6px;
+	border-radius: 3px;
+	background: rgba(255, 255, 255, 0.15);
+	overflow: hidden;
+}
+
+#bar-fill {
+	width: 100%;
+	height: 100%;
+	background: linear-gradient(90deg, #ff9ed2, #c890ff, #9fe6ff);
+	transform-origin: left;
+	transform: scaleX(0.04);
+	transition: transform 0.25s ease-out;
+}
+
+#status-notice {
+	display: none;
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: system-ui, sans-serif;
+	line-height: 1.3;
+	margin: 2rem;
+	padding: 1rem;
+	text-align: center;
+}
+
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+<link rel="manifest" href="index.manifest.json">
+
+	<script>
+if ('serviceWorker' in navigator) {
+	const hadController = !!navigator.serviceWorker.controller;
+	let reloading = false;
+	navigator.serviceWorker.addEventListener('controllerchange', () => {
+		if (hadController && !reloading) {
+			reloading = true;
+			window.location.reload();
+		}
+	});
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'visible') {
+			navigator.serviceWorker.getRegistration().then((r) => r && r.update()).catch(() => {});
+		}
+	});
+}
+</script>
+</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status">
+			<div id="kitty" aria-hidden="true"><img alt=""></div>
+			<div id="bar"><div id="bar-fill"></div></div>
+			<div id="status-notice"></div>
+		</div>
+
+		<script>
+// The kitty, sized before the engine starts, so she's up at once.
+(function () {
+	// Her picture as a tiny PNG, and if she walks, her stride's frames in a row (tools/kitty_loading.py writes this line).
+	const KITTY = {"w": 32, "h": 51, "fill": 0.45, "open": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAzCAYAAAD2OArBAAADWUlEQVR42uVYzWvUQBR/WTx0ytaouCUL1SJ48IMWqR5U/KB4K9RSlRYEb7UXwT0J/Qe8Ww8eigcRivSitFIPBVmkYgvuoWxF6mXL2mLGXaFG00xXuo6H3XQnm0ySmey2Bx8EQj5mfu/9fu8jAQhp1CxQaILFwj5ITAJ7CgAAwMJ5uncA3n51UUGzfVQffEqt2y+oLPiYKGJiEqBmgeqzvTsLGmTT9x19OUsbQoEdBVsPeI0AjEzWojHbS2m2z7GZ/uQNVRNqYzTAglDPPqtdG5msgGGosc9Vtc13uX3CAK4dBQAAFEeArk45buF3w4DXCGhHEFCzQMn0l8DllDB72hyqCRVQHIXCiZ9nQL1x2nGtVetUhClgBWQUDSAmcRw88wr94iNKo2vAIys8gVSpYq1UslwgYrLpw1o9LTzur9zbhFLJCq8BLwBeKeWnCzY69nNKvF2RzgKjaIBfXouA86XAL/xG0ZDXhogI+wdScGtojAvCCwi7Mc97tp/E/DZfWJmFcrkcSAlexaE9FooAzn3zfXnw5oOdCIWhRRjAYN9d2N7+w70//+kVlMtlB4gwQNgskC5E/QMpboRsIPVV04siLoBMLh3YJ4Ii1PCRjGdBQnXYXB7oy480FIBMLq1kcmkl2dXtisbr6XG53kG2Is4DElVzR5jz63LzgGhzqrdkV7diD6UojhxZoETxMAwgmz4L56lXMxIGYOE8bdU6Ff3hXGVKattfKbstLc7Qjp5R6kfyeu+Fs0BfzlKjaAA1C1RLtFd4/v2rJrCtLeEoCotQTaiAx5fc6uZs7ue99Dwg8jEb1KBizUg/fCHmmoS8vJcDMIOdlFRFuCul2Ksi8rRgU+XnvXgWVFOvkdbUUkxMAmhmY/cBaAt/q2cbjdNAM8LftDR01YSJpWg/KES9FynJuxIBAAD6fl3uH5E+laFw/JB3XxApQp9/yEUgOXyuUkQ4IALt1OHaETkN60F83wbU0wHE8mg4rciTBuVShyI/kk1lHDyqB/lfyYgBUL+pNAB2DNOOaUA+OFszuqhyv4AalgW9l0dTAAB4FYORJNAzdCdlJAkYSTcNJw6cv88ekSLAWwAAID0/Mc5OTCiO4GTH9RTv+ZWfi4+lKfADEmTsxk2xKOD+X/sHFrCx8JwfcY8AAAAASUVORK5CYII=", "walk": {"src": "data:image/png;base64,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", "frames": 8, "seconds": 0.347}};
+	const kitty = document.getElementById('kitty');
+	const img = kitty.querySelector('img');
+	img.src = KITTY.walk ? KITTY.walk.src : KITTY.open;
+	if (KITTY.walk) {
+		kitty.classList.add('walking');
+		kitty.style.setProperty('--stride', `${KITTY.walk.seconds}s`);
+		kitty.style.setProperty('--frames', KITTY.walk.frames);
+	}
+	// As big as fits nicely, at a whole number of the screen's own pixels per art pixel.
+	function sizeKitty() {
+		const dpr = window.devicePixelRatio || 1;
+		const room = Math.min(window.innerWidth, window.innerHeight * 0.6) * dpr * KITTY.fill;
+		const n = Math.max(1, Math.floor(room / KITTY.w));
+		kitty.style.width = `${KITTY.w * n / dpr}px`;
+		kitty.style.height = `${KITTY.h * n / dpr}px`;
+	}
+	sizeKitty();
+	window.addEventListener('resize', sizeKitty);
+}());
+		</script>
+		<script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":3480200,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4,"serviceWorker":"index.service.worker.js"};
+// For measuring: ?arg=--tour=X,Z;... hops her round those spots, ?arg=--walk=X,Z;... walks her, ?arg=--hitches=1 logs slow frames, ?arg=--probe=NAME@X,Z;... measures frame times at spots (scripts/perf_probe.gd), ?arg=--no_warm_up=1 skips the start's shader warm-up (main.gd), ?arg=--world=NAME plays a test world (only in an export of it: GLADE_WORLD=NAME); ?arg=--tune=SPECIES opens the tree and plant tuning page (with ?arg=--world=tune; ?arg=--tune_type=T and --tune_age=A start on one; not on the public build); nothing else is passed on.
+const tour = new URLSearchParams(location.search).getAll('arg').filter((a) => a.startsWith('--tour=') || a.startsWith('--walk=') || a.startsWith('--hitches=') || a.startsWith('--probe=') || a.startsWith('--probe_vary=') || a.startsWith('--old_stream=') || a.startsWith('--old_perf=') || a.startsWith('--shadow_map=') || a.startsWith('--full_house_shadow=') || a.startsWith('--no_warm_up=') || a.startsWith('--world=') || a.startsWith('--tune=') || a.startsWith('--tune_type=') || a.startsWith('--tune_age='));
+if (tour.length) {
+	GODOT_CONFIG.args = (GODOT_CONFIG.args || []).concat(['--'], tour);
+}
+// With ?arg=--hitches=1, also every shader program the GPU links (a shader's first draw: slow
+// the first time, in Chrome on a Mac until Metal's cache holds it), each second there were any.
+if (tour.some((a) => a.startsWith('--hitches='))) {
+	const link = WebGL2RenderingContext.prototype.linkProgram;
+	let n = 0, ms = 0, worst = 0;
+	WebGL2RenderingContext.prototype.linkProgram = function (p) {
+		const t = performance.now();
+		link.call(this, p);
+		this.getProgramParameter(p, this.LINK_STATUS);  // (waits for the link, so it's timed here)
+		const d = performance.now() - t;
+		n += 1; ms += d; worst = Math.max(worst, d);
+		if (location.search.includes('shader_defs')) {  // (which variant: its #defines)
+			const src = this.getAttachedShaders(p).map((sh) => this.getShaderSource(sh)).join('\n');
+			const defs = [...new Set(src.split('\n').filter((l) => l.startsWith('#define ')).map((l) => l.slice(8).split(' ')[0]))];
+			console.log(`Glade shader: ${d.toFixed(0)} ms, ${src.length} chars: ${defs.join(' ')}`);
+		}
+	};
+	setInterval(() => {
+		if (n) {
+			console.log(`Glade shaders: ${n} linked in ${ms.toFixed(0)} ms (slowest ${worst.toFixed(0)} ms)`);
+			n = 0; ms = 0; worst = 0;
+		}
+	}, 1000);
+}
+const GODOT_THREADS_ENABLED = false;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const status = document.getElementById('status');
+	const barFill = document.getElementById('bar-fill');
+	const statusNotice = document.getElementById('status-notice');
+	let shown = true;
+
+	// The game calls this once its first frame is drawn (main.gd): the loading screen fades away.
+	window.gladeReady = function () {
+		if (!shown) {
+			return;
+		}
+		shown = false;
+		console.log(`Glade page: first frame at ${Math.round(performance.now())} ms after the page opened`);
+		status.classList.add('done');
+		setTimeout(() => status.remove(), 600);
+	};
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		text.split('\n').forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+		document.getElementById('bar').style.display = 'none';
+		statusNotice.style.display = 'block';
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		displayFailureNotice('Error\nThe following features required to run Godot projects on the Web are missing:\n' + missing.join('\n'));
+	} else {
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					barFill.style.transform = `scaleX(${Math.max(0.04, current / total)})`;
+				}
+			},
+		}).then(() => {
+			barFill.style.transform = 'scaleX(1)';
+			// (In case the game never says it's ready: never leave the loading screen up for good.)
+			setTimeout(window.gladeReady, 30000);
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+
